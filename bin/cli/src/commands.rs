@@ -1113,24 +1113,29 @@ fn lookalike_lines(verified: &zingolib::lightclient::names::VerifiedName) -> Vec
 }
 
 fn verified_name_json(verified: &zingolib::lightclient::names::VerifiedName) -> json::JsonValue {
-    object! {
-        "freshness" => freshness_note(verified),
-        "warnings" => lookalike_lines(verified),
-        "name" => verified.record.name.clone(),
-        "address" => verified.record.address.clone(),
-        "txid" => verified.record.txid.clone(),
-        "height" => verified.record.height,
-        "last_action" => verified.record.last_action.clone(),
-        "verified_at_height" => verified.verified_at_height,
-        "resolver" => resolver_note(&verified.resolver),
-    }
+    let record = &verified.record;
+    let mut answer = json::object::Object::new();
+    answer.insert("name", record.name.as_str().into());
+    answer.insert("address", record.address.as_str().into());
+    answer.insert("txid", record.txid.as_str().into());
+    answer.insert("height", record.height.into());
+    answer.insert("last_action", record.last_action.as_str().into());
+    answer.insert("verified_at_height", verified.verified_at_height.into());
+    answer.insert("freshness", freshness_note(verified).into());
+    answer.insert("resolver", resolver_note(&verified.resolver).into());
+    answer.insert("warnings", lookalike_lines(verified).into());
+    answer.into()
 }
 
 fn lookup_json(lookup: &zingolib::lightclient::names::ReverseLookup) -> json::JsonValue {
-    object! {
-        "verified" => lookup.verified.clone(),
-        "resolver_only" => lookup.resolver_only.clone(),
-    }
+    [
+        ("verified", &lookup.verified),
+        ("resolver_only", &lookup.resolver_only),
+    ]
+    .into_iter()
+    .map(|(key, names)| (key, json::JsonValue::from(names.clone())))
+    .collect::<json::object::Object>()
+    .into()
 }
 
 fn name_refused(e: zingolib::lightclient::names::NameError) -> CommandError {

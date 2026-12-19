@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   address, a TEX address and a unified address that holds one. A unified
   address also prints `revision` (`r0` or `r2`), `unknown_receivers`,
   `expiry_height` and `expiry_time`.
+- `names sync|resolve|whois|history`: Zcash Names checked against the
+  chain, the resolver compared through Nym.
+- `send` and `quicksend` take a Zcash Name in the address slot. The name
+  resolves against the chain before any proposal. An unregistered name, a
+  disagreeing resolver, a disputed record, or a lookalike claimed earlier
+  and bound elsewhere stops the send.
 
 ### Changed
 - `nym` build: sends and price fetches go through Nym exits, chain reads go

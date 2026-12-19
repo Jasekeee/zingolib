@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   P2PKH, P2SH and post-quantum P2SH apart. A failure is a
   `ParseAddressError`. `parse_address_json` renders the answer of the
   `parse_address` commands.
+- The `zns` feature and `lightclient::names`: Zcash Names answered from a
+  registry the wallet rebuilds from the chain with the pinned ZNS registry
+  viewing key (`zns-verifier`). `sync_names`, `resolve_name` and
+  `names_for_addresses` (a reverse lookup confirmed by forward lookups).
+  With the mixnet on, the resolver's whole list is fetched through a Nym
+  exit and compared. A disagreement, a foreign registry key, a record the
+  two admission checks dispute, or an unregistered name is a
+  `NameError::Refused`. `VerifiedName` carries lookalike names bound
+  elsewhere, the subset claimed earlier, and whether the answer came from
+  a live sync or from a cache of at most 24 hours.
 
 ### Changed
 - **Breaking:** the `nym` feature builds the in-process nym-sdk 4.0 client in
