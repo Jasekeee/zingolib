@@ -5,7 +5,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use http::Uri;
+use http::header::{CONTENT_TYPE, HeaderValue};
+use http::{Request, Uri};
+use http_body_util::Full;
 use hyper::body::Bytes;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::connect::dns::Name;
@@ -59,7 +61,7 @@ pub struct HttpResponse {
 pub enum HttpGetError {
     #[error("only https URLs are fetched")]
     NotHttps,
-    #[error("GET refused: mixnet off, the host would see the wallet's IP")]
+    #[error("request refused: mixnet off, the host would see the wallet's IP")]
     SenderExposed,
     #[error("invalid request: {0}")]
     Request(#[from] http::Error),
@@ -187,13 +189,32 @@ impl NetworkAccess {
     /// `GET url` through a fresh Nym exit per call (calls stay unlinkable)
     /// - mixnet off: refused (the host would see the wallet's IP)
     pub async fn get(&self, url: Uri) -> Result<HttpResponse, HttpGetError> {
-        if url.scheme_str() != Some("https") {
+        self.routed(Request::get(url).body(Full::default())?).await
+    }
+
+    /// `POST url` with `body` as `content_type` through a fresh Nym exit per call
+    /// - mixnet off: refused (the host would see the wallet's IP)
+    pub async fn post(
+        &self,
+        url: Uri,
+        content_type: HeaderValue,
+        body: Bytes,
+    ) -> Result<HttpResponse, HttpGetError> {
+        let request = Request::post(url)
+            .header(CONTENT_TYPE, content_type)
+            .body(Full::new(body))?;
+        self.routed(request).await
+    }
+
+    /// - network call through a fresh Nym exit
+    async fn routed(&self, request: Request<Full<Bytes>>) -> Result<HttpResponse, HttpGetError> {
+        if request.uri().scheme_str() != Some("https") {
             return Err(HttpGetError::NotHttps);
         }
         #[cfg(feature = "nym")]
         if let Some(nym) = &self.0.nym {
             let deadline = crate::time::ROUTED_CONNECT_TIMEOUT;
-            return fetch(crate::nym_transport(nym), url, deadline).await;
+            return fetch(crate::nym_transport(nym), request, deadline).await;
         }
         Err(HttpGetError::SenderExposed)
     }
@@ -312,12 +333,16 @@ fn tcp_timing_dns(
 }
 
 #[cfg(feature = "nym")]
-async fn fetch<C>(transport: C, url: Uri, deadline: Duration) -> Result<HttpResponse, HttpGetError>
+async fn fetch<C>(
+    transport: C,
+    request: Request<Full<Bytes>>,
+    deadline: Duration,
+) -> Result<HttpResponse, HttpGetError>
 where
     hyper_rustls::HttpsConnector<C>:
         hyper_util::client::legacy::connect::Connect + Clone + Send + Sync + 'static,
 {
-    use http_body_util::{BodyExt, Empty, Limited};
+    use http_body_util::{BodyExt, Limited};
     use hyper_rustls::HttpsConnectorBuilder;
     use hyper_util::client::legacy::Client;
     use hyper_util::rt::TokioExecutor;
@@ -329,7 +354,6 @@ where
         .enable_http2()
         .wrap_connector(transport);
     let client = Client::builder(TokioExecutor::new()).build(https);
-    let request = http::Request::get(url).body(Empty::<Bytes>::new())?;
     let answer = async {
         let response = client.request(request).await?;
         let status = response.status();

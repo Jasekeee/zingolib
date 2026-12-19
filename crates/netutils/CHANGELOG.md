@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NetworkAccess`: `start(nym)`, `grpc(uri)`, `nym_grpc(uri)`, `get(url)`,
   `status()`, `os_reported_change()`, `shutdown()`. One per session, any
   number of servers, one Nym client.
+- `NetworkAccess::post(url, content_type, body)`, a POST through a fresh Nym
+  exit per call. It is refused with the mixnet off, as `get` is.
 - Attributed status: `PathStatus` on `NetworkAccess::status`, `ServerStatus`
   on `IndexerChannel::status`; `UplinkStatus::of` joins them into one label.
 - `nym::NymClient` (`nym` feature), an in-process nym-sdk 4.0 client that

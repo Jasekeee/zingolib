@@ -437,6 +437,36 @@ async fn access_reports_a_good_status_for_the_default_indexer() {
     access.shutdown().await;
 }
 
+/// Offline: POST is refused before any dial, as GET is
+#[tokio::test]
+async fn post_is_refused_without_https_or_without_the_mixnet() {
+    use super::{HttpGetError, NetworkAccess};
+    use hyper::body::Bytes;
+
+    let json = http::HeaderValue::from_static("application/json");
+    let access = NetworkAccess::start_referring_to(None, Vec::new());
+    let plain = access
+        .post(
+            http::Uri::from_static("http://example.invalid/"),
+            json.clone(),
+            Bytes::new(),
+        )
+        .await;
+    assert!(matches!(plain, Err(HttpGetError::NotHttps)), "{plain:?}");
+    let exposed = access
+        .post(
+            http::Uri::from_static("https://example.invalid/"),
+            json,
+            Bytes::new(),
+        )
+        .await;
+    assert!(
+        matches!(exposed, Err(HttpGetError::SenderExposed)),
+        "mixnet off = no POST: {exposed:?}"
+    );
+    access.shutdown().await;
+}
+
 /// Live: Nym mainnet + zec.global, mixnet on
 #[cfg(feature = "nym")]
 #[tokio::test(flavor = "multi_thread")]
@@ -462,5 +492,31 @@ async fn live_nym_access_reaches_the_indexer_and_fetches_through_exits() {
 
     let page = access.get(uri).await;
     assert!(page.is_ok(), "GET through a fresh exit: {page:?}");
+    access.shutdown().await;
+}
+
+/// Live: Nym mainnet + a public JSON-RPC server (the ZNS testnet resolver), mixnet on
+#[cfg(feature = "nym")]
+#[tokio::test(flavor = "multi_thread")]
+async fn live_nym_post_reaches_a_json_rpc_server() {
+    use super::NetworkAccess;
+    use super::NymConfig;
+
+    const RESOLVER: &str = "https://light.zcash.me/zns-testnet";
+    const STATUS: &[u8] = br#"{"jsonrpc":"2.0","id":1,"method":"status"}"#;
+
+    let _one_at_a_time = crate::nym::LIVE_TEST.lock().await;
+    let access = NetworkAccess::start(Some(NymConfig::default()));
+    let answer = access
+        .post(
+            http::Uri::from_static(RESOLVER),
+            http::HeaderValue::from_static("application/json"),
+            hyper::body::Bytes::from_static(STATUS),
+        )
+        .await
+        .expect("POST through a fresh exit");
+    assert!(answer.status.is_success(), "{answer:?}");
+    let body = String::from_utf8_lossy(&answer.body);
+    assert!(body.contains("\"viewing_key\""), "a status answer: {body}");
     access.shutdown().await;
 }
