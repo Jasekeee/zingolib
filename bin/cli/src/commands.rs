@@ -1080,8 +1080,42 @@ fn resolver_note(check: &zingolib::lightclient::names::ResolverCheck) -> String 
     }
 }
 
+fn freshness_note(verified: &zingolib::lightclient::names::VerifiedName) -> String {
+    use zingolib::lightclient::names::Freshness;
+    match &verified.freshness {
+        Freshness::Live => "live".to_string(),
+        Freshness::Cached {
+            height,
+            age_secs,
+            sync_error,
+        } => format!(
+            "OFFLINE CACHE as of block {height}, synced {} min ago (sync failed: {sync_error})",
+            age_secs / 60
+        ),
+    }
+}
+
+fn lookalike_lines(verified: &zingolib::lightclient::names::VerifiedName) -> Vec<String> {
+    verified
+        .lookalikes
+        .iter()
+        .map(|l| {
+            let older = verified.shadowed_by.iter().any(|s| s.name == l.name);
+            format!(
+                "WARNING: {} looks like {}, a different name bound to {}{}",
+                verified.record.name,
+                l.name,
+                l.address,
+                if older { ", claimed earlier" } else { "" }
+            )
+        })
+        .collect()
+}
+
 fn verified_name_json(verified: &zingolib::lightclient::names::VerifiedName) -> json::JsonValue {
     object! {
+        "freshness" => freshness_note(verified),
+        "warnings" => lookalike_lines(verified),
         "name" => verified.record.name.clone(),
         "address" => verified.record.address.clone(),
         "txid" => verified.record.txid.clone(),
@@ -1168,13 +1202,27 @@ async fn with_names_resolved(
         .resolve_name(first)
         .await
         .map_err(name_refused)?;
+    lookalike_lines(&verified)
+        .iter()
+        .for_each(|line| eprintln!("{line}"));
+    if let Some(older) = verified.shadowed_by.first() {
+        return Err(CommandError::NotYetTyped(
+            format!(
+                "REFUSED: {} looks like {}, which was claimed earlier and is bound elsewhere. \
+                 If you mean {}, send to its address directly.",
+                verified.record.name, older.name, verified.record.name
+            )
+            .into(),
+        ));
+    }
     eprintln!(
-        "{first} -> {} (verified on chain: {} at block {}, tx {}; registry verified to {}; {})",
+        "{first} -> {} (verified on chain: {} at block {}, tx {}; registry verified to {}, {}; {})",
         verified.record.address,
         verified.record.last_action,
         verified.record.height,
         verified.record.txid,
         verified.verified_at_height,
+        freshness_note(&verified),
         resolver_note(&verified.resolver),
     );
     Ok(std::iter::once(verified.record.address)

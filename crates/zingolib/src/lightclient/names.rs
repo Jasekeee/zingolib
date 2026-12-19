@@ -19,6 +19,7 @@ use zns_verifier::{LocalRegistry, Record, ResolveError, ZnsNetwork};
 use crate::lightclient::LightClient;
 
 const REGISTRY_SYNC_LIMIT: Duration = Duration::from_secs(900);
+const OFFLINE_CACHE_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 const JSON: &str = "application/json";
 
 /// Why the resolver was not compared.
@@ -34,12 +35,30 @@ pub enum ResolverCheck {
     Unreachable(String),
 }
 
+/// How current the registry behind an answer is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Freshness {
+    /// Synced to the chain tip for this answer.
+    Live,
+    /// The sync failed; the answer comes from the cache of an earlier sync.
+    Cached {
+        height: u32,
+        age_secs: u64,
+        sync_error: String,
+    },
+}
+
 /// A name the chain backs.
 #[derive(Debug, Clone)]
 pub struct VerifiedName {
     pub record: Record,
     pub verified_at_height: u32,
     pub resolver: ResolverCheck,
+    pub freshness: Freshness,
+    /// Registered names confusable with this one, bound elsewhere.
+    pub lookalikes: Vec<zns_verifier::similar::Lookalike>,
+    /// The subset claimed before this name: a squat pattern.
+    pub shadowed_by: Vec<zns_verifier::similar::Lookalike>,
 }
 
 /// Names bound to one address, each confirmed by a forward lookup.
@@ -141,14 +160,35 @@ impl LightClient {
     /// - network call: registry sync, and the resolver's list through Nym
     /// - writes the name registry
     pub async fn resolve_name(&self, input: &str) -> Result<VerifiedName, NameError> {
-        self.sync_names().await?;
         let registry = self.name_registry()?;
-        let snapshot = self.resolver_snapshot(registry.network()).await;
+        let freshness = match registry.sync_to_tip(REGISTRY_SYNC_LIMIT).await {
+            Ok(_) => Freshness::Live,
+            Err(sync_error) => {
+                let (height, age_secs) = registry.fresh_enough(OFFLINE_CACHE_LIMIT)?;
+                Freshness::Cached {
+                    height,
+                    age_secs,
+                    sync_error: sync_error.to_string(),
+                }
+            }
+        };
+        let snapshot = match freshness {
+            Freshness::Live => self.resolver_snapshot(registry.network()).await,
+            Freshness::Cached { .. } => Err(ResolverCheck::Offline),
+        };
         let resolution = zns_verifier::resolve(&registry, input, snapshot.as_ref().ok())?;
+        let shadowed_by = resolution
+            .shadowed_by_older()
+            .into_iter()
+            .cloned()
+            .collect();
         Ok(VerifiedName {
-            record: resolution.record,
             verified_at_height: resolution.verified_at_height,
             resolver: snapshot.map_or_else(|why| why, |_| ResolverCheck::Agrees),
+            freshness,
+            shadowed_by,
+            lookalikes: resolution.lookalikes,
+            record: resolution.record,
         })
     }
 
