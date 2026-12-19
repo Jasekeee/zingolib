@@ -22,16 +22,32 @@ Each commit is one reviewable change on top of upstream `dev` (`0fe604c`).
 
 ```text
 $ zingo-cli --chain testnet names resolve almatymeetup.zec
-almatymeetup.zec -> utest1ht8rwfa5jrac…  (verified on chain: claim at block 4756701, tx 97de0167…)
-the resolver's list (fetched over Nym) agrees
+{
+  "name": "almatymeetup",
+  "address": "utest1ht8rwfa5jrac5j3yth40n64wlfhm45xnyxhnfgtxv2a6cz2yd3k0cpsupj83qael3zhm7avqtjcrrxkcm378p6xfd5jqav2hzs9d67sc",
+  "txid": "97de0167b6a57471a73c8d2330143183e62cd6133d0a29d0d985ebcbb391042a",
+  "height": 4756701,
+  "last_action": "claim",
+  "verified_at_height": 4763159,
+  "freshness": "live",
+  "resolver": "the resolver's list (fetched over Nym) agrees",
+  "warnings": []
+}
 
 $ zingo-cli --chain testnet send nobodyhere.zec 1000
-REFUSED: nobodyhere is not registered (registry verified to block …)
+Error: REFUSED: nobodyhere is not registered (verified up to block 4763162)
 
 $ zingo-cli --chain testnet send wizsimtest9b 1000
-REFUSED: wizsimtest9b looks like wizsimtest9, which was claimed earlier and is bound elsewhere.
-If you mean wizsimtest9b, send to its address directly.
+WARNING: wizsimtest9b looks like wizsimtest9, a different name bound to utest1w2u5gu5gvmzyx…, claimed earlier
+Error: REFUSED: wizsimtest9b looks like wizsimtest9, which was claimed earlier and is bound elsewhere. If you mean wizsimtest9b, send to its address directly.
+
+$ zingo-cli --chain testnet send a1matymeetup 1000
+Error: REFUSED: a1matymeetup is not registered (verified up to block 4763163); did you mean almatymeetup?
 ```
+
+A real payment by name on testnet: txid
+`fe5e909d0524dc1e9cf7ced1ac444e60cd60491e13359bd0b4d30289b24a5467`
+(sent through the mixnet; details in the parent repository's README).
 
 ## Privacy
 
