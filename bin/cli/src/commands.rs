@@ -519,7 +519,8 @@ async fn quicksend(
     args: &[String],
     lightclient: &mut LightClient,
 ) -> Result<String, CommandError> {
-    let receivers = utils::parse_send_args(&as_strs(args)).map_err(|e| usage(name, e))?;
+    let args = with_names_resolved(args, lightclient).await?;
+    let receivers = utils::parse_send_args(&as_strs(&args)).map_err(|e| usage(name, e))?;
     let request = zingolib::data::receivers::transaction_request_from_receivers(receivers)
         .map_err(|e| usage(name, e))?;
     match lightclient
@@ -628,7 +629,8 @@ async fn send(
     args: &[String],
     lightclient: &mut LightClient,
 ) -> Result<String, CommandError> {
-    let receivers = utils::parse_send_args(&as_strs(args)).map_err(|e| usage(name, e))?;
+    let args = with_names_resolved(args, lightclient).await?;
+    let receivers = utils::parse_send_args(&as_strs(&args)).map_err(|e| usage(name, e))?;
     let request = zingolib::data::receivers::transaction_request_from_receivers(receivers)
         .map_err(|e| usage(name, e))?;
     match lightclient
@@ -1053,6 +1055,131 @@ pub enum NetworkCommandError {
          default features (plain `cargo build`, or `makers run-cli`) to go online."
     )]
     NoMixnet,
+}
+
+/// A parsed `names` command.
+#[derive(clap::Subcommand, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NamesSubCommand {
+    #[command(about = "Bring the chain-verified name registry to the chain tip")]
+    Sync,
+    #[command(about = "Resolve a Zcash Name from the chain-verified registry")]
+    Resolve { name: String },
+    #[command(about = "Names bound to an address, each confirmed by a forward lookup")]
+    Whois { address: String },
+    #[command(about = "Names of the addresses this wallet has sent to")]
+    History,
+}
+
+fn resolver_note(check: &zingolib::lightclient::names::ResolverCheck) -> String {
+    use zingolib::lightclient::names::ResolverCheck;
+    match check {
+        ResolverCheck::Agrees => "the resolver's list (fetched over Nym) agrees".to_string(),
+        ResolverCheck::MixnetOff => "resolver not consulted: mixnet off".to_string(),
+        ResolverCheck::Offline => "resolver not consulted: offline".to_string(),
+        ResolverCheck::Unreachable(why) => format!("resolver not consulted: {why}"),
+    }
+}
+
+fn verified_name_json(verified: &zingolib::lightclient::names::VerifiedName) -> json::JsonValue {
+    object! {
+        "name" => verified.record.name.clone(),
+        "address" => verified.record.address.clone(),
+        "txid" => verified.record.txid.clone(),
+        "height" => verified.record.height,
+        "last_action" => verified.record.last_action.clone(),
+        "verified_at_height" => verified.verified_at_height,
+        "resolver" => resolver_note(&verified.resolver),
+    }
+}
+
+fn lookup_json(lookup: &zingolib::lightclient::names::ReverseLookup) -> json::JsonValue {
+    object! {
+        "verified" => lookup.verified.clone(),
+        "resolver_only" => lookup.resolver_only.clone(),
+    }
+}
+
+fn name_refused(e: zingolib::lightclient::names::NameError) -> CommandError {
+    CommandError::NotYetTyped(format!("REFUSED: {e}").into())
+}
+
+async fn names(
+    sub: NamesSubCommand,
+    lightclient: &mut LightClient,
+) -> Result<String, CommandError> {
+    match sub {
+        NamesSubCommand::Sync => {
+            let synced = lightclient.sync_names().await.map_err(name_refused)?;
+            Ok(object! { "verified_to" => synced.to, "tip" => synced.tip }.pretty(JSON_INDENT))
+        }
+        NamesSubCommand::Resolve { name } => {
+            let verified = lightclient
+                .resolve_name(&name)
+                .await
+                .map_err(name_refused)?;
+            Ok(verified_name_json(&verified).pretty(JSON_INDENT))
+        }
+        NamesSubCommand::Whois { address } => {
+            let found = lightclient
+                .names_for_addresses(std::slice::from_ref(&address))
+                .await
+                .map_err(name_refused)?;
+            let rows: Vec<json::JsonValue> = found.iter().map(|(_, l)| lookup_json(l)).collect();
+            Ok(json::JsonValue::from(rows).pretty(JSON_INDENT))
+        }
+        NamesSubCommand::History => {
+            let sent = lightclient
+                .do_total_value_to_address()
+                .await
+                .map_err(not_yet_typed)?;
+            let addresses: Vec<String> = sent.0.keys().cloned().collect();
+            let found = lightclient
+                .names_for_addresses(&addresses)
+                .await
+                .map_err(name_refused)?;
+            let rows: Vec<json::JsonValue> = found
+                .iter()
+                .map(|(address, lookup)| {
+                    object! {
+                        "address" => address.clone(),
+                        "zatoshis_sent" => sent.0.get(address).copied().unwrap_or_default(),
+                        "names" => lookup_json(lookup),
+                    }
+                })
+                .collect();
+            Ok(json::JsonValue::from(rows).pretty(JSON_INDENT))
+        }
+    }
+}
+
+/// - network call: registry sync and the resolver's list, when the first
+///   positional argument is a name rather than an address
+async fn with_names_resolved(
+    args: &[String],
+    lightclient: &LightClient,
+) -> Result<Vec<String>, CommandError> {
+    let Some(first) = args.first().filter(|_| args.len() == 2 || args.len() == 3) else {
+        return Ok(args.to_vec());
+    };
+    if zcash_address::ZcashAddress::try_from_encoded(first).is_ok() {
+        return Ok(args.to_vec());
+    }
+    let verified = lightclient
+        .resolve_name(first)
+        .await
+        .map_err(name_refused)?;
+    eprintln!(
+        "{first} -> {} (verified on chain: {} at block {}, tx {}; registry verified to {}; {})",
+        verified.record.address,
+        verified.record.last_action,
+        verified.record.height,
+        verified.record.txid,
+        verified.verified_at_height,
+        resolver_note(&verified.resolver),
+    );
+    Ok(std::iter::once(verified.record.address)
+        .chain(args.iter().skip(1).cloned())
+        .collect())
 }
 
 /// A parsed `network` command, its arguments parsed completely at the clap
@@ -1966,6 +2093,21 @@ pub(crate) enum CliCommand {
     // Offline Mode is the only mode such a build can be in (ADR 0026), so
     // no command may exist that could change the session's posture.
     #[command(
+        about = "Zcash Names checked against the chain: sync, resolve, whois, history.",
+        long_about = indoc! {r"
+            Zcash Names answered from a registry this wallet rebuilds from the
+            chain with the pinned ZNS registry viewing key. With the mixnet on,
+            the resolver's whole name list is fetched through a Nym exit and
+            compared. Any disagreement, and any record the two admission checks
+            dispute, is refused. `send` and `quicksend` accept a name in place
+            of an address and resolve it the same way.
+        "}
+    )]
+    Names {
+        #[command(subcommand)]
+        sub: NamesSubCommand,
+    },
+    #[command(
         about = "Control the network posture and mixnet transport; `network on` switches an \
                  unconsented offline session to ONLINE MODE.",
         long_about = indoc! {r"
@@ -2376,6 +2518,7 @@ impl CliCommand {
             CliCommand::Migrate => "Migrate",
             CliCommand::Migration { .. } => "Migration",
             CliCommand::Network { .. } => "Network",
+            CliCommand::Names { .. } => "Names",
             CliCommand::NewAddress { .. } => "NewAddress",
             CliCommand::NewTaddress => "NewTaddress",
             CliCommand::NewTaddressAllowGap => "NewTaddressAllowGap",
@@ -2440,7 +2583,7 @@ impl CliCommand {
             | CliCommand::ParseViewkey { .. }
             | CliCommand::Servers
             | CliCommand::Version => false,
-            CliCommand::Network { .. } => true,
+            CliCommand::Network { .. } | CliCommand::Names { .. } => true,
             CliCommand::Addresses
             | CliCommand::Balance
             | CliCommand::Birthday
@@ -2500,6 +2643,9 @@ impl CliCommand {
             | CliCommand::Quicksend { .. }
             | CliCommand::Quickshield
             | CliCommand::Transmit { .. } => true,
+            // The resolver list goes out through the mixnet, as the price fetch does.
+            CliCommand::Names { .. } => true,
+            CliCommand::Send { args } => utils::names_a_recipient(&as_strs(args)),
             CliCommand::Network { .. } => false,
             CliCommand::Drain { sub } => matches!(sub, DrainSubCommand::Now),
             CliCommand::Split { sub } => matches!(sub, SplitSubCommand::Now),
@@ -2539,7 +2685,6 @@ impl CliCommand {
             | CliCommand::RemoveTransaction { .. }
             | CliCommand::Rescan
             | CliCommand::Save { .. }
-            | CliCommand::Send { .. }
             | CliCommand::SendAllShieldedFunds { .. }
             | CliCommand::SendsToAddress
             | CliCommand::Servers
@@ -2601,7 +2746,7 @@ impl CliCommand {
     pub(crate) fn validate_deferred_grammar(&self) -> Result<(), String> {
         match self {
             CliCommand::Send { args } | CliCommand::Quicksend { args } => {
-                utils::parse_send_args(&as_strs(args)).map(|_| ())
+                utils::check_send_args(&as_strs(args))
             }
             CliCommand::SendAllShieldedFunds { args } => {
                 utils::parse_send_all_args(&as_strs(args)).map(|_| ())
@@ -2683,6 +2828,9 @@ fn every_command() -> Vec<CliCommand> {
         CliCommand::Migrate,
         CliCommand::Migration {
             sub: MigrationSubCommand::Plan,
+        },
+        CliCommand::Names {
+            sub: NamesSubCommand::Sync,
         },
         CliCommand::Network { sub: None },
         CliCommand::NewAddress {
@@ -2861,6 +3009,7 @@ async fn run_parsed(
         CliCommand::NewTaddressAllowGap => taddress(lightclient, false).await,
         CliCommand::Notes { scope } => notes(scope, lightclient).await,
         CliCommand::Network { sub } => network(sub, lightclient).await,
+        CliCommand::Names { sub } => names(sub, lightclient).await,
         CliCommand::ParseAddress { address } => parse_address(&address),
         CliCommand::ParseViewkey { viewkey } => parse_viewkey(&viewkey),
         CliCommand::Quicksend { args } => quicksend(&name, &args, lightclient).await,

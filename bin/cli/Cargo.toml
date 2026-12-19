@@ -34,7 +34,7 @@ nakednet-test-mode = []
 # ADR 0024 decision 7), except for the `diag` failure types, which the funnel
 # does not carry, so netutils is a direct dependency below. The
 # dev-dependency reaches netutils' test scaffolding, which ships nothing.
-zingolib = { workspace = true, features = ["perspective"] }
+zingolib = { workspace = true, features = ["perspective", "zns"] }
 
 zcash_address = { workspace = true }
 zcash_client_backend = { workspace = true }

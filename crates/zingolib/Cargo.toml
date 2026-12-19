@@ -34,6 +34,8 @@ testutils = [
 # NetworkedTestEnvironment. Off by default: the tests dial the network,
 # spend from one shared testnet wallet, and wait for real blocks.
 testnet = ["nym"]
+# Zcash Names checked against the chain (zns-verifier), resolver lists over Nym
+zns = ["dep:zns-verifier", "dep:hyper"]
 
 [dependencies]
 bech32 = { workspace = true }
@@ -79,6 +81,8 @@ zcash_transparent = { workspace = true, features = ["transparent-inputs"] }
 zl-common = { workspace = true }
 zl-file-format = { workspace = true, features = ["legacy"] }
 zl-netutils = { workspace = true, features = ["diag-serde"] }
+zns-verifier = { path = "../../../../zns-verifier", default-features = false, optional = true }
+hyper = { workspace = true, optional = true }
 zip32.workspace = true
 tonic = { workspace = true, optional = true }
 prost = { workspace = true, optional = true }
@@ -101,6 +105,7 @@ zingolib = { path = ".", features = ["perspective", "testutils"] }
 pepper-sync = { workspace = true, features = ["test-features"] }
 # The nym tests read their temporal parameters from `time::test`.
 zl-netutils = { workspace = true, features = ["testutils"] }
+zns-verifier = { path = "../../../../zns-verifier", default-features = false, features = ["test-fixtures"] }
 # `test-util` enables paused-time tests (`start_paused`) for the attached-
 # transport falsifiers; dev-only, so the shipped graph is unchanged.
 tokio = { workspace = true, features = ["full", "test-util"] }

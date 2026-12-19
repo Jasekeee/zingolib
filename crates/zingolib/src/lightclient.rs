@@ -44,6 +44,8 @@ use error::LightClientError;
 pub mod error;
 pub mod indexer_history;
 pub mod migrate;
+#[cfg(feature = "zns")]
+pub mod names;
 pub mod offline;
 pub mod propose;
 pub mod save;

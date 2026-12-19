@@ -45,19 +45,7 @@ pub(super) fn parse_send_args(args: &[&str]) -> Result<Receivers, CommandError> 
     } else if args.len() == 2 || args.len() == 3 {
         let recipient_address = ZcashAddress::try_from_encoded(args[0])
             .map_err(|e| CommandError::ConversionFailed(e.into()))?;
-        let amount_u64 = args[1]
-            .trim()
-            .parse::<u64>()
-            .map_err(CommandError::ParseIntFromString)?;
-        let amount = zatoshis_from_u64(amount_u64).map_err(CommandError::ConversionFailed)?;
-        let memo = if args.len() == 3 {
-            Some(
-                wallet::utils::memo_bytes_from_string(args[2].to_string())
-                    .map_err(CommandError::InvalidMemo)?,
-            )
-        } else {
-            None
-        };
+        let (amount, memo) = amount_and_memo(&args[1..])?;
         check_memo_compatibility(&recipient_address, &memo)?;
 
         Ok(vec![zingolib::data::receivers::Receiver {
@@ -70,6 +58,46 @@ pub(super) fn parse_send_args(args: &[&str]) -> Result<Receivers, CommandError> 
     }?;
 
     Ok(send_args)
+}
+
+fn amount_and_memo(args: &[&str]) -> Result<(Zatoshis, Option<MemoBytes>), CommandError> {
+    let amount_u64 = args
+        .first()
+        .ok_or(CommandError::InvalidArguments)?
+        .trim()
+        .parse::<u64>()
+        .map_err(CommandError::ParseIntFromString)?;
+    let amount = zatoshis_from_u64(amount_u64).map_err(CommandError::ConversionFailed)?;
+    let memo = args
+        .get(1)
+        .map(|memo| {
+            wallet::utils::memo_bytes_from_string((*memo).to_string())
+                .map_err(CommandError::InvalidMemo)
+        })
+        .transpose()?;
+    Ok((amount, memo))
+}
+
+pub(super) fn names_a_recipient(args: &[&str]) -> bool {
+    match args {
+        [first, rest @ ..] => {
+            (1..=2).contains(&rest.len())
+                && ZcashAddress::try_from_encoded(first).is_err()
+                && zingolib::lightclient::names::is_zcash_name(first)
+        }
+        [] => false,
+    }
+}
+
+/// The send grammar with a Zcash Name in the address position: the name is
+/// resolved later, against the chain, so only the amount and memo are
+/// checked here.
+pub(super) fn check_send_args(args: &[&str]) -> Result<(), CommandError> {
+    if names_a_recipient(args) {
+        amount_and_memo(&args[1..]).map(|_| ())
+    } else {
+        parse_send_args(args).map(|_| ())
+    }
 }
 
 // The send arguments have two possible formats:
@@ -491,5 +519,24 @@ mod tests {
         let json_args = json::parse(json_str).unwrap();
         let json_args = json_args.members().next().unwrap();
         assert_eq!(super::memo_from_json(json_args).unwrap(), None);
+    }
+}
+
+#[cfg(test)]
+mod name_recipient_tests {
+    use super::{check_send_args, names_a_recipient};
+
+    const ADDRESS: &str = "utest13f9c2252m6mjqc0yc4m4vhtrqupnp2edy9qj37crawasjnwyfumpajup7khnf6ycctqyhfd94vnfwwuht2l2g9hc03wr3l4d8gt3d6nx";
+
+    #[test]
+    fn a_name_in_the_address_slot_defers_to_resolution() {
+        assert!(names_a_recipient(&["alice.zec", "1000"]));
+        assert!(names_a_recipient(&["alice", "1000", "hi"]));
+        assert!(!names_a_recipient(&[ADDRESS, "1000"]));
+        assert!(!names_a_recipient(&["al-ice", "1000"]));
+        assert!(!names_a_recipient(&["alice.zec"]));
+        assert!(check_send_args(&["alice.zec", "1000"]).is_ok());
+        assert!(check_send_args(&["alice.zec", "lots"]).is_err());
+        assert!(check_send_args(&[ADDRESS, "1000"]).is_ok());
     }
 }
