@@ -21,33 +21,36 @@ Each commit is one reviewable change on top of upstream `dev` (`0fe604c`).
 ## What the user sees
 
 ```text
-$ zingo-cli --chain testnet names resolve almatymeetup.zec
+$ zingo-cli --chain testnet names resolve amsterdam.zec
 {
-  "name": "almatymeetup",
-  "address": "utest1ht8rwfa5jrac5j3yth40n64wlfhm45xnyxhnfgtxv2a6cz2yd3k0cpsupj83qael3zhm7avqtjcrrxkcm378p6xfd5jqav2hzs9d67sc",
-  "txid": "97de0167b6a57471a73c8d2330143183e62cd6133d0a29d0d985ebcbb391042a",
-  "height": 4756701,
+  "name": "amsterdam",
+  "address": "utest15wkva8zqqqhw869u6twg3kkwuqx28q70w3al6zln3unmmnz6t9plxnnphl7h2ypdlyz6xvz7d5y9xqzxvaltczmqajhs6kcstrm9qz50jkt8xf2vsc9th0tzmpmdzg7cy0vggmsxuntjszzvuwjgcdlpgp3r7ey3sg6hhwdp2xtsauzner8gzp69phy53pez5027582adqtpuv3vty7",
+  "txid": "aedb4598cdf5323a42c717be19520be57726ee41c24605f4dc2e6872891ce77e",
+  "height": 4619166,
   "last_action": "claim",
-  "verified_at_height": 4763159,
+  "verified_at_height": 4764790,
   "freshness": "live",
   "resolver": "the resolver's list (fetched over Nym) agrees",
   "warnings": []
 }
 
 $ zingo-cli --chain testnet send nobodyhere.zec 1000
-Error: REFUSED: nobodyhere is not registered (verified up to block 4763162)
+Error: REFUSED: nobodyhere is not registered (verified up to block 4764794)
 
 $ zingo-cli --chain testnet send wizsimtest9b 1000
 WARNING: wizsimtest9b looks like wizsimtest9, a different name bound to utest1w2u5gu5gvmzyx…, claimed earlier
 Error: REFUSED: wizsimtest9b looks like wizsimtest9, which was claimed earlier and is bound elsewhere. If you mean wizsimtest9b, send to its address directly.
 
-$ zingo-cli --chain testnet send a1matymeetup 1000
-Error: REFUSED: a1matymeetup is not registered (verified up to block 4763163); did you mean almatymeetup?
+$ zingo-cli --chain testnet send amsterdarn 1000
+Error: REFUSED: amsterdarn is not registered (verified up to block 4764786); did you mean amsterdam?
 ```
 
-A real payment by name on testnet: txid
-`fe5e909d0524dc1e9cf7ced1ac444e60cd60491e13359bd0b4d30289b24a5467`
-(sent through the mixnet; details in the parent repository's README).
+Real payments by name on testnet, both sent through the mixnet (details in
+the parent repository's README):
+`0c6cc10237798d6ec2bfab260bc505cd307b8c5caf2cc5ad925ff5fe0028a724` to
+`amsterdam.zec` and
+`fe5e909d0524dc1e9cf7ced1ac444e60cd60491e13359bd0b4d30289b24a5467` to
+`almatymeetup.zec`.
 
 ## Privacy
 
